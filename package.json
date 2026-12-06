@@ -1,13 +1,13 @@
 {
-  "name": "trace",
-  "displayName": "Trace \u2014 call paths",
+  "name": "trace-callers",
+  "displayName": "Trace Callers: Paths and Conditions",
   "description": "Show every call path to a function as a lazy tree, with the line of each call and the conditions that must hold. Python, Go, TypeScript, JavaScript. Pure WASM tree-sitter.",
   "version": "0.1.0",
-  "publisher": "trace",
+  "publisher": "k0in",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/trace/trace"
+    "url": "https://github.com/K0IN/trace"
   },
   "engines": {
     "vscode": "^1.90.0"
@@ -167,8 +167,8 @@
     "vscode:prepublish": "npm run vscode:package",
     "vscode:package": "npm run check-types && npm run lint && node esbuild.js --production && node scripts/copy-wasm.mjs",
     "vscode:bundle": "npm run vscode:package && npx @vscode/vsce package --no-dependencies --allow-missing-repository",
-    "vscode:install": "npm run vscode:bundle && code --install-extension trace-*.vsix",
-    "vscode:uninstall": "code --uninstall trace.trace",
+    "vscode:install": "npm run vscode:bundle && code --install-extension trace-callers-*.vsix",
+    "vscode:uninstall": "code --uninstall k0in.trace-callers",
     "vscode:publish": "npm run vscode:bundle && npx @vscode/vsce publish --no-dependencies --allow-missing-repository",
     "compile": "npm run check-types && npm run lint && node esbuild.js && node scripts/copy-wasm.mjs",
     "watch": "node esbuild.js --watch",
