@@ -106,7 +106,7 @@ prints the same trace as text.
 | `trace.maxFiles` / `trace.maxFileSizeKB` | 20000 / 1024 | Index limits. |
 | `trace.pageSize` | 200 | Callers shown per node before “show all”. |
 | `trace.hideAmbiguous` | false | Hide name-only matches among several candidates. |
-| `trace.matchByName` | false | Count a call as a caller of every function with that name when its receiver type can't be determined (shown as ambiguous) instead of leaving it unattributed. Also a "match by name" checkbox in the panel. |
+| `trace.matchByName` | false | Fuzzy mode, applied at every level of the tree: a call counts as a caller of every function with that name when its receiver type can't be determined (shown as ambiguous); library/unresolvable imports and library-typed receivers fall back to the name; and functions passed as values (`router.POST(path, h.Serve)`, `Run: runIt`, `map(handler)`, `target=work`) count as calls. Also a "match by name" checkbox in the panel. |
 | `trace.highlightCallsites` | true | Highlight call sites in editors. |
 
 ## Architecture (and adding a language)

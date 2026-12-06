@@ -153,7 +153,7 @@
         "trace.matchByName": {
           "type": "boolean",
           "default": false,
-          "description": "Count a call as a caller of every function with the same name when the receiver's type can't be determined (instead of leaving it unattributed). Matches are shown as ambiguous."
+          "description": "Fuzzy matching at every level of the tree: a call counts as a caller of every same-named function when the target can't be pinned down (unknown receiver type, unresolved import, library-typed receiver), and functions passed as values (handlers, callbacks) count as calls. Matches are shown as ambiguous."
         },
         "trace.highlightCallsites": {
           "type": "boolean",

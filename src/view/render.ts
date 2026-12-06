@@ -332,7 +332,7 @@ export function renderPage(nonce: string, cspSource: string): string {
   <button data-act="collapseAll">Collapse all</button>
   <button data-act="showGraph" title="Open the call graph in an editor tab">Graph</button>
   <label title="Hide callers that can only be matched by name among several candidates"><input type="checkbox" id="hideAmbiguous"> hide ambiguous</label>
-  <label title="Treat any call with the same function name as a call to it, even when the receiver's type is unknown"><input type="checkbox" id="matchByName"> match by name</label>
+  <label title="Fuzzy: at every level, count same-named functions as callers when the target is unclear, and functions passed as values (handlers, callbacks) as calls"><input type="checkbox" id="matchByName"> match by name</label>
 </div>
 <div id="header"></div>
 <div id="tree"><div class="empty">Put the cursor in a function and run <b>Trace: Show Callers</b> (Ctrl+Alt+T).</div></div>

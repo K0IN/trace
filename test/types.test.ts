@@ -144,3 +144,40 @@ test('untyped calls over the candidate cap are narrowed to packages the caller c
   // the 14 look-alikes in a package the caller never imports are not credited
   assert.deepEqual(names(callers(ix, 'Other0.Issue')).includes('Untyped'), false);
 });
+
+test('match by name reaches through handler registrations and unresolvable imports at every level', async () => {
+  const ix = await workspace({
+    'svc/svc.go': `package svc\ntype Svc struct{}\nfunc (s *Svc) Issue() {}\n`,
+    'api/handler.go': `package api
+import "ex.com/app/svc"
+type Handler struct{ s *svc.Svc }
+func (h *Handler) Serve() { h.s.Issue() }
+`,
+    'api/routes.go': `package api
+func Register(r Router, h *Handler) { r.POST("/issue", h.Serve) }
+func Run() { Register(nil, nil) }
+`,
+    'cmd/main.go': `package main
+import "vendor.example/lib"
+func main() { lib.Run() }
+`,
+    'cmd/cobra.go': `package main
+var cmd = &Command{Run: runIt}
+func runIt() { Register(nil, nil) }
+`,
+  });
+  const chain = () => ({
+    serve: names(callers(ix, 'Handler.Serve')),
+    reg: names(callers(ix, 'Register')),
+    run: names(callers(ix, 'Run')),
+  });
+  assert.deepEqual(chain(), { serve: [], reg: ['Run'], run: [] });
+
+  ix.index.matchByName = true;
+  const got = chain();
+  assert.deepEqual(got.serve, ['Register']); // method value handed to the router
+  assert.ok(got.reg.includes('Run') && got.reg.includes('runIt'), 'both callers of Register');
+  assert.deepEqual(got.run, ['main']); // import path outside the workspace, matched by name
+  const edge = callers(ix, 'Handler.Serve')[0].edges[0];
+  assert.equal(edge.site.ref, true);
+});

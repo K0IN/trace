@@ -193,6 +193,9 @@ export class Indexer {
       }
     }
     onProgress?.({ done, total: files.length });
+    if (files.length > 50) {
+      this.index.pruneRefs();
+    }
     return summary;
   }
 

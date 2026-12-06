@@ -980,6 +980,30 @@ export class CallIndex {
     return sites > 0 ? { sites, candidates } : undefined;
   }
 
+  /**
+   * Drop function-as-value mentions (`ref` sites) whose name matches no
+   * indexed function. Most are variables passed as arguments; keeping them
+   * would cost ~40% more call sites. Call after a bulk index.
+   */
+  pruneRefs(): void {
+    for (const [name, list] of this.callsByName) {
+      if (this.fnsByCallName.has(name) || !list.some((c) => c.ref)) {
+        continue;
+      }
+      const keep = list.filter((c) => !c.ref);
+      if (keep.length) {
+        this.callsByName.set(name, keep);
+      } else {
+        this.callsByName.delete(name);
+      }
+    }
+    for (const fi of this.files.values()) {
+      if (fi.calls.some((c) => c.ref && !this.fnsByCallName.has(c.name))) {
+        fi.calls = fi.calls.filter((c) => !c.ref || this.fnsByCallName.has(c.name));
+      }
+    }
+  }
+
   /** Every call that may invoke `target`, grouped by calling function. */
   callersOf(target: FunctionDef): CallerGroup[] {
     const groups = new Map<string, CallerGroup>();
