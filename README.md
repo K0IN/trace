@@ -54,8 +54,7 @@ Static analysis without a type checker can't always prove who calls what. Tick *
 
 ## Install
 
-Install [**Trace Callers** (`k0in.trace-callers`)](https://marketplace.visualstudio.com/items?itemName=k0in.trace-callers) from the Marketplace, or from a `.vsix`
-(`code --install-extension trace-callers-<version>.vsix`). It is self-contained: the WASM grammars ship inside it.
+Install [**Trace Callers** (`k0in.trace-callers`)](https://marketplace.visualstudio.com/items?itemName=k0in.trace-callers) from the Marketplace, or build it yourself from the source using the instructions in the [**Build & test**](#build--test) section below.
 
 ## Using it
 
@@ -81,25 +80,11 @@ Install [**Trace Callers** (`k0in.trace-callers`)](https://marketplace.visualstu
 
 ```sh
 git submodule update --init --recursive && npm install
-npm run vendor:wasm        # prebuilt grammar wasm for the pinned tags (or falls back to node_modules)
-npm test                   # builds the extension bundle, then runs all tests against the real grammars
-npm run vscode:bundle      # → .vsix (CommonJS bundle + dist/wasm, no node_modules)
-npm run test:vscode        # the same checks inside a real VS Code (xvfb on headless Linux)
-npm run screenshots        # re-take docs/images/*.png from the demo/ project in a real VS Code
+npm run vendor:wasm        # prebuilt grammar wasm for the pinned tags
+npm run vscode:bundle      # build the .vsix
+# install the extension from the generated .vsix file
+code --install-extension trace-callers-*.vsix
 ```
-
-The extension is a **CommonJS** bundle. web-tree-sitter is aliased to its `.cjs` build because its ESM build reads
-`import.meta.url`, which does not exist in a CJS bundle.
-
-`npm test` covers: language rules (guards, early exits, else-if chains, resolution, grouping, arguments, UTF-16
-columns, tsx), negation formatting, the lazy session/controller, the call graph (merging, caps, layouts without
-overlaps, shorter links), the webview scripts run in jsdom against the real controller, and the shipped
-`dist/extension.js` behind a stubbed `vscode`.
-
-`npm run test:vscode` downloads a real VS Code into `.vscode-test/` and runs `test/host/suite.ts` **inside its
-extension host** (under xvfb on headless Linux): activation, indexing, tracing Python/Go/TypeScript, and the webviews
-reporting that their scripts ran under VS Code's real CSP. Verified on VS Code 1.149. Sample code to trace is in
-`test_code/`.
 
 ## License
 
