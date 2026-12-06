@@ -1,49 +1,75 @@
-# trace — every call path to a function
+# Trace Callers — see every way your code can reach a function
 
-Put the cursor in a function (or on a line, or on a call) and see **all** the ways it can be reached:
-callers, their callers, and so on, as a tree — with the **line of every call** and **every condition that
-must hold** to reach it. Python, Go, TypeScript, JavaScript. Pure WASM tree-sitter: no native binaries, no
-language server needed, works in VS Code, Cursor, VSCodium, Theia.
+**Put your cursor in a function and see *all* the call paths that lead to it** — callers, their callers, and so on
+up to the entry points, with the **exact line of every call** and **every condition that has to be true** to get there.
+Python, Go, TypeScript and JavaScript. No language server, no build, no config: it reads your code with
+tree-sitter WASM and works in VS Code, Cursor, VSCodium and Theia.
 
-```
-processOrder    orders/service.ts:42                              3 callers
- ▾ handleRequest   server/http.ts                                 1 caller
-     L88   if  req.method === "POST"  ∧  unless exit  !cfg.dryRun
-   ▸ router        server/router.ts                               entry point
- ▾ retryLoop       jobs/retry.ts                                  2 calls
-     L31   loop  for (const job of queue)  ∧  if  job.attempts < 3
-     L57   else  !(job.ok)
- ▸ main            cmd/main.go                                    ~ inferred
-     L12   always
-```
+![The Trace panel next to the code: every caller of chargeCard, the line of each call and the conditions needed to reach it](docs/images/tree.png)
+
+*Cursor on `chargeCard(...)` in `processOrder`. The panel on the left is the whole answer to “who calls this, and when?”*
+
+## See it
+
+### The call tree
+
+Open the **Trace** view (activity bar) or press `Ctrl+Alt+T` / `Cmd+Alt+T`. The traced function is highlighted at every
+call site in your open editors.
+
+In the shot above: `chargeCard` is reached from `processOrder` (line 14, only when `order.total > 0` **and**
+`!opts.dryRun`) and from `refundOrder`. `processOrder` in turn is called from `handleCheckout` (only for authenticated
+`POST` requests), from `handleWebhook` (two different `case`s) and from `retryFailed` (inside a loop, `job.attempts < MAX_RETRIES`) —
+each with the arguments it passes.
+
+### The call graph
+
+**Graph** opens the same trace as a node-link diagram in an editor tab. A function reached by several paths is drawn once.
+
+![The call graph of chargeCard laid out by path: entry points on the left, the traced function on the right](docs/images/graph.png)
+
+- Two auto-layouts: **By path** (columns = number of hops from the target, rows ordered to limit crossings) and
+  **Shortest links** (a spring layout that minimizes the total connection length; the toolbar shows both lengths).
+- `×2` marks several calls on one edge; dashed edges are ambiguous matches; hover an edge for the lines and conditions.
+- Click a node or edge to jump to the code, double-click a node to re-trace from it. Scroll to zoom, drag to pan, **Fit**
+  for the overview.
+
+### Match by name (fuzzy mode)
+
+Static analysis without a type checker can't always prove who calls what. Tick **match by name** (or set
+`trace.matchByName`) and Trace Callers stops being strict, at *every level* of the tree:
+
+- a call counts for every function with that name when the receiver's type can't be determined;
+- unresolved imports and library-typed receivers fall back to the name;
+- **functions passed as values count as calls** — `router.post('/checkout', handleCheckout)`, `Run: runIt`,
+  `xs.map(handler)`, `Thread(target=work)`.
+
+![Same trace with match by name on: main now shows up as the entry point that registers handleCheckout](docs/images/fuzzy.png)
+
+*Same function, match by name on: `main` appears because it registers `handleCheckout` as a route handler. Those
+matches are marked as ambiguous so you can tell them from exact ones.*
+
+## Install
+
+Install **Trace Callers** (`k0in.trace-callers`) from the Marketplace, or from a `.vsix`
+(`code --install-extension trace-callers-<version>.vsix`). It is self-contained: the WASM grammars ship inside it.
 
 ## Using it
 
 | Command | Key | |
 | --- | --- | --- |
 | **Trace: Show Callers** | `Ctrl+Alt+T` / `Cmd+Alt+T` | Callers of the function at the cursor. Cursor **on a call** → callers of what it calls. Cursor on a **line** → also shows the conditions needed to reach that line. |
+| **Trace: Show Call Graph** | | Open the graph for the current trace. |
 | Trace: Clear | | |
 | Trace: Re-index Workspace | | Also available from the status bar item. |
 
-In the **Trace** side panel:
+In the **Trace** panel:
 
-- **▸ / ▾** expands a caller to *its* callers. Nothing is computed until you expand, so hub functions with
-  thousands of transitive callers stay instant. **Expand all** opens up to 600 nodes at once.
-- Each caller lists **every call site** (`L42`), grouped when one function calls the target several times.
-  Click a line to jump to that exact call; click a condition chip to jump to the `if`/loop that introduces it.
-- Condition chips are the **full chain**, outermost first, ANDed together: `if`, `else`/`elif` (negated for you:
-  `err != nil` → `err == nil`), loops, `switch`/`match` cases, `catch`, `a && b` / `a || b` short-circuits, ternaries,
-  and **early exits** (`if (x) return;` makes everything after it conditional on `!x`).
-- Every function shows its **parameters** (`helper(i)`) and every call site the **arguments** actually passed
-  (`helper(-x)`).
-- **Graph** (toolbar button or *Trace: Show Call Graph*) opens the same trace as a node-link graph in an editor tab.
-  Functions reached by several paths appear once; arrows point caller → callee; `×N` marks several calls; dashed =
-  ambiguous; hover an arrow for the lines and conditions; click a node/arrow to jump; double-click a node to trace it.
-  Two auto-layouts: **By path** (columns by number of hops, callers left, target right, rows ordered to limit
-  crossings) and **Shortest links** (spring layout minimizing total connection length; the toolbar shows both lengths).
-  Scroll to zoom, drag to pan, **Fit** for the overview. Up to 120 functions / 10 hops, then it says it is truncated.
+- **▸ / ▾** expands a caller to *its* callers; **Expand all** opens up to 2,000 nodes at once. The full trace is shown
+  by default.
 - **⌖** re-roots the tree on that function (walk up the chain). **↺ recursive** marks cycles (not expanded).
-- Call sites of the traced function are highlighted in open editors, with the conditions on hover.
+- **hide ambiguous** removes name-only matches among several candidates; **match by name** is described above.
+- Languages: **Python, Go, TypeScript/TSX, JavaScript/JSX**, across files and packages (imports, re-exports, Go package
+  directories, `__init__.py`, barrel files).
 
 ## How calls are resolved (and where it can be wrong)
 
@@ -79,8 +105,8 @@ Rules, in order:
 
 Known limits: types are inferred only from local declarations and are implemented for Go; in TypeScript and Python
 `user.save()` on an instance is matched by method name only (badged *inferred* / *ambiguous*), as is any Go receiver
-whose type is not declared nearby (e.g. the result of another call); callbacks passed as values (`.then(handler)`,
-`Thread(target=f)`) and dynamic dispatch are not call sites; decorators and JSX components are not treated as calls;
+whose type is not declared nearby (e.g. the result of another call); functions passed as values (`router.post(path, handler)`, `.then(handler)`,
+`Thread(target=f)`) only count as calls in **match by name** mode, and dynamic dispatch is never a call site; decorators and JSX components are not treated as calls;
 tsconfig `paths` aliases are matched by path suffix. Anonymous callbacks (`xs.map(x => f(x))`) are attributed to the
 enclosing function.
 
@@ -91,7 +117,7 @@ Python stdlib and both `getWorkspaces` callers in npm's JS source were found, wi
 ## Performance
 
 Parse + analysis ≈ 2 ms per file, in the background, yielding to the editor every ~12 ms. Measured here:
-Go stdlib (6,827 files, 92k functions, 667k call sites) indexes in ~30 s using ~330 MB; Python stdlib
+Go stdlib (6,827 files, 92k functions, 667k call sites) indexes in ~30 s using ~450 MB; Python stdlib
 (596 files) in ~3 s. Expanding a node is a cached lookup (p50 < 0.1 ms, worst cold ≈ 70 ms). Edits are re-parsed
 per file (debounced), so the tree stays correct for unsaved changes. Files over 1 MB and minified bundles are skipped.
 
@@ -133,7 +159,9 @@ to name them, which parents introduce guards), drop its `tree-sitter-<lang>.wasm
 git submodule update --init --recursive && npm install
 npm run vendor:wasm        # prebuilt grammar wasm for the pinned tags (or falls back to node_modules)
 npm test                   # builds the extension bundle, then runs all tests against the real grammars
-npm run vscode:bundle            # → .vsix (CommonJS bundle + dist/wasm, no node_modules)
+npm run vscode:bundle      # → .vsix (CommonJS bundle + dist/wasm, no node_modules)
+npm run test:vscode        # the same checks inside a real VS Code (xvfb on headless Linux)
+npm run screenshots        # re-take docs/images/*.png from the demo/ project in a real VS Code
 ```
 
 The extension is a **CommonJS** bundle. web-tree-sitter is aliased to its `.cjs` build because its ESM build reads

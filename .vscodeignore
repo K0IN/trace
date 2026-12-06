@@ -21,3 +21,5 @@ test_code/**
 .prettierrc.json
 *.vsix
 .gitmodules
+demo/**
+docs/**

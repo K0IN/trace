@@ -40,6 +40,7 @@ const SCRIPT = `
   const post = (m) => vscode.postMessage(m);
   let data = null, layout = 'path';
   const view = { x: 0, y: 0, k: 1 };
+  let touched = false; // the user panned/zoomed: stop auto-fitting on resize
   const el = (tag, attrs, parent) => {
     const e = document.createElementNS(NS, tag);
     for (const k in attrs) e.setAttribute(k, attrs[k]);
@@ -53,7 +54,7 @@ const SCRIPT = `
     const L = data.layouts[layout], s = size();
     // Default zoom never drops below readable (Fit shows everything): if the drawing is wider than the pane, keep
     // the traced function in view and let the user pan.
-    view.k = Math.max(overview === true ? 0.1 : 0.9, Math.min(1.4, Math.min(s.w / L.width, s.h / L.height)));
+    view.k = Math.max(overview === true ? 0.1 : 0.75, Math.min(1.4, Math.min(s.w / L.width, s.h / L.height)));
     const t = data.nodes.find((n) => n.target), tp = t ? L.pos[t.id] : { x: L.width / 2, y: L.height / 2 };
     const place = (viewport, content, focus) => content * view.k <= viewport
       ? (viewport - content * view.k) / 2
@@ -124,9 +125,10 @@ const SCRIPT = `
   const setLayout = (l) => { layout = l; draw(); fit(); post({ type: 'layout', layout: l }); };
   document.getElementById('lp').addEventListener('click', () => setLayout('path'));
   document.getElementById('lc').addEventListener('click', () => setLayout('compact'));
-  document.getElementById('fit').addEventListener('click', () => fit(true));
+  document.getElementById('fit').addEventListener('click', () => { touched = false; fit(true); });
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
+    touched = true;
     const r = svg.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
     const k = Math.max(0.1, Math.min(4, view.k * (e.deltaY < 0 ? 1.12 : 1 / 1.12)));
     view.x = mx - (mx - view.x) * (k / view.k);
@@ -134,16 +136,17 @@ const SCRIPT = `
     view.k = k; apply();
   }, { passive: false });
   let drag = null;
-  svg.addEventListener('mousedown', (e) => { drag = { x: e.clientX - view.x, y: e.clientY - view.y }; svg.classList.add('drag'); });
+  svg.addEventListener('mousedown', (e) => { touched = true; drag = { x: e.clientX - view.x, y: e.clientY - view.y }; svg.classList.add('drag'); });
   window.addEventListener('mousemove', (e) => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; apply(); } });
   window.addEventListener('mouseup', () => { drag = null; svg.classList.remove('drag'); });
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (m.type === 'graph') {
       data = m.data; if (m.layout) layout = m.layout;
-      draw(); fit();
+      touched = false; draw(); fit();
     }
   });
+  if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (!touched) fit(); }).observe(svg);
   post({ type: 'ready' });
 `;
 

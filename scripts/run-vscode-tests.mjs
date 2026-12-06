@@ -10,9 +10,12 @@ import { fileURLToPath } from 'node:url';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+// `--screenshots`: drive demo/ and save the README images instead of running the host tests.
+const shots = process.argv.includes('--screenshots');
+const suite = shots ? 'screenshots' : 'suite';
 
 if (process.platform === 'linux' && !process.env.DISPLAY && !process.env.TRACE_XVFB) {
-    const r = spawnSync('xvfb-run', ['-a', 'node', fileURLToPath(import.meta.url)], {
+    const r = spawnSync('xvfb-run', ['-a', '-s', '-screen 0 1600x1000x24', 'node', fileURLToPath(import.meta.url), ...process.argv.slice(2)], {
         stdio: 'inherit',
         env: { ...process.env, TRACE_XVFB: '1' },
     });
@@ -28,16 +31,16 @@ for (const script of ['esbuild.js', 'scripts/copy-wasm.mjs']) {
 const runner = join(root, 'out', 'host', 'index.cjs');
 await build({
     stdin: {
-        contents: `exports.run = () => require('./suite.cjs').run();`,
+        contents: `exports.run = () => require('./${suite}.cjs').run();`,
         resolveDir: join(root, 'out', 'host'),
     },
     outfile: runner, bundle: false, platform: 'node', format: 'cjs', logLevel: 'warning',
 }).catch(() => undefined);
 await build({
-    entryPoints: [join(root, 'test/host/suite.ts')], outfile: join(root, 'out/host/suite.cjs'),
+    entryPoints: [join(root, `test/host/${suite}.ts`)], outfile: join(root, `out/host/${suite}.cjs`),
     bundle: true, platform: 'node', format: 'cjs', external: ['vscode'], logLevel: 'warning',
 });
-(await import('node:fs')).writeFileSync(runner, "exports.run = () => require('./suite.cjs').run();\n");
+(await import('node:fs')).writeFileSync(runner, `exports.run = () => require('./${suite}.cjs').run();\n`);
 
 const vscodeExecutablePath = await downloadAndUnzipVSCode({
     cachePath: join(root, '.vscode-test'),
@@ -48,8 +51,9 @@ try {
         vscodeExecutablePath,
         extensionDevelopmentPath: root,
         extensionTestsPath: runner,
+        extensionTestsEnv: shots ? { TRACE_SHOT_DIR: join(root, 'docs', 'images') } : undefined,
         launchArgs: [
-            join(root, 'test_code'),
+            join(root, shots ? 'demo' : 'test_code'),
             '--disable-extensions',
             '--disable-workspace-trust',
             '--no-sandbox',

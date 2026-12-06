@@ -27,7 +27,7 @@ async function cursorAt(file: string, line: number, col: number) {
 export async function run(): Promise<void> {
   const root = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
   assert.ok(root, 'workspace folder');
-  const ext = vscode.extensions.getExtension<TraceApi>('trace.trace');
+  const ext = vscode.extensions.getExtension<TraceApi>('k0in.trace-callers');
   assert.ok(ext, 'extension is installed in the dev host');
   const api = await ext.activate();
   assert.equal(ext.isActive, true);

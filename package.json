@@ -178,6 +178,7 @@
     "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
     "test": "node scripts/run-tests.mjs",
     "test:vscode": "node scripts/run-vscode-tests.mjs",
+    "screenshots": "node scripts/run-vscode-tests.mjs --screenshots",
     "bench": "node scripts/bench.mjs",
     "vendor:wasm": "node scripts/vendor-wasm.mjs",
     "build": "npm run compile"
