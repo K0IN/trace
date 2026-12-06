@@ -25,6 +25,8 @@ export interface ControllerHost extends RenderEnv {
   info(message: string): void;
   /** Open (or reveal) the call graph for the current trace. */
   showGraph(): void;
+  /** Source text of a file for the graph's code view (open editors first); undefined if unreadable. */
+  source?(file: string): string | undefined;
 }
 
 /** Nodes created when a trace opens (and by "Expand all") before stopping. */
@@ -36,6 +38,9 @@ export class TraceController {
   /** `.node` elements the webview last reported rendering (proves the page ran). */
   renderedNodes = 0;
   // Where the root came from, to find it again after the file is re-indexed.
+  /** Graph cards currently showing their code, and the "show all code" switch. */
+  private codeShown = new Set<string>();
+  private codeAll = false;
   private rootRef: { file: string; qualified: string; line: number } | undefined;
 
   constructor(
@@ -45,6 +50,9 @@ export class TraceController {
 
   /** Start tracing `fn`; `line` adds the "conditions to reach line N" box. */
   trace(fn: FunctionDef, line?: { line: number; guards: Guard[] }): TraceSession {
+    if (this.rootRef?.file !== fn.file || this.rootRef.qualified !== fn.qualified) {
+      this.codeShown.clear();
+    }
     this.session = new TraceSession(this.index, fn, this.host.options(), line);
     this.session.expandAll(EXPAND_ALL_BUDGET); // always show the full trace
     this.rootRef = { file: fn.file, qualified: fn.qualified, line: fn.startLine };
@@ -113,6 +121,9 @@ export class TraceController {
       maxDepth: 10,
       hideAmbiguous: this.host.options().hideAmbiguous,
       displayPath: (f) => this.host.displayPath(f),
+      source: (f) => this.host.source?.(f),
+      expanded: this.codeShown,
+      codeAll: this.codeAll,
     });
   }
 
@@ -160,6 +171,20 @@ export class TraceController {
         return;
       case 'showGraph':
         this.host.showGraph();
+        return;
+      case 'toggleCode':
+        if (typeof m.id === 'string') {
+          if (!this.codeShown.delete(m.id)) {
+            this.codeShown.add(m.id);
+          }
+          this.codeAll = false;
+          this.host.sessionChanged(s);
+        }
+        return;
+      case 'codeAll':
+        this.codeAll = m.on === true;
+        this.codeShown.clear();
+        this.host.sessionChanged(s);
         return;
       case 'rendered':
         this.renderedNodes = typeof m.nodes === 'number' ? m.nodes : 0;

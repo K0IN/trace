@@ -2,9 +2,11 @@ import type { CallIndex } from '../core/callIndex';
 import type { Confidence, FunctionDef } from '../core/types';
 
 /**
- * Graph view of the caller tree: functions are nodes (a function reached by
+ * Graph view of the caller tree: functions are cards (a function reached by
  * several paths appears ONCE), calls are edges pointing caller → callee.
- * Layout is computed here, deterministically, so the webview only draws.
+ * Each card lists the calls it makes with the conditions that must hold to
+ * reach them, and can show its source. Layout is computed here,
+ * deterministically, so the webview only draws.
  */
 
 export interface GraphCall {
@@ -18,11 +20,33 @@ export interface GraphCall {
   conds: { kind: string; text: string; line: number }[];
 }
 
+/** One outgoing call (edge) as listed inside its caller's card. */
+export interface CardRow {
+  to: string;
+  title: string;
+  /** Wrapped text lines: `L14  cond ∧ cond` per call. */
+  lines: string[];
+  /** Offset of the row's top inside the card. */
+  y: number;
+  h: number;
+}
+
+export interface CardCode {
+  /** 0-based line of the first shown line. */
+  start: number;
+  lines: string[];
+  /** Indexes into `lines` that hold an outgoing call. */
+  marks: number[];
+  truncated: boolean;
+  /** False when the source could not be read. */
+  available: boolean;
+}
+
 export interface GraphNode {
   id: string;
   name: string;
   params: string;
-  /** What is drawn on each line (clipped to fit the box); full text is in `name`/`where`. */
+  /** What is drawn on each line (clipped to fit the card); full text is in `name`/`where`. */
   label: string;
   whereLabel: string;
   where: string;
@@ -34,6 +58,12 @@ export interface GraphNode {
   target: boolean;
   w: number;
   h: number;
+  /** Calls this function makes (within the graph) with their conditions. */
+  rows: CardRow[];
+  expanded: boolean;
+  code?: CardCode;
+  /** Offset of the code block's top inside the card. */
+  codeY: number;
 }
 
 export interface GraphEdge {
@@ -43,9 +73,8 @@ export interface GraphEdge {
   file: string;
   calls: GraphCall[];
   confidence: Confidence;
-  /** Short condition summary drawn on the edge (`always`, `!opts.dryRun ∧ …`), wrapped to ≤ 2 lines. */
-  label: string;
-  labelLines: string[];
+  /** Offset (from the caller card's top) of the row this edge starts at. */
+  rowY: number;
 }
 
 export interface Pos {
@@ -63,9 +92,13 @@ export interface LayoutResult {
 }
 
 export interface GraphData {
+  /** Id of the traced function, so the page can tell a new trace from a redraw. */
+  root: string;
   nodes: GraphNode[];
   edges: GraphEdge[];
   truncated: boolean;
+  /** Every card shows its code. */
+  codeAll: boolean;
   layouts: { path: LayoutResult; compact: LayoutResult };
 }
 
@@ -74,14 +107,31 @@ export interface GraphOptions {
   maxDepth: number;
   hideAmbiguous: boolean;
   displayPath(file: string): string;
+  /** Source text of a file (for the code view); undefined when unreadable. */
+  source?(file: string): string | undefined;
+  /** Ids of the cards that show their code. */
+  expanded?: ReadonlySet<string>;
+  codeAll?: boolean;
 }
 
-const NODE_H = 42;
 const PAD = 40;
+export const CARD_W = 320;
+export const CARD_W_CODE = 540;
+const HEAD_H = 40;
+const TITLE_H = 16;
+const COND_LH = 13;
+const ROW_GAP = 6;
+const CODE_LH = 13;
+const MAX_CODE = 28;
+const MAX_CALLS = 3;
+const MAX_CALL_LINES = 3;
+const COL_GAP = 90;
+const ROW_SPACING = 22;
 
-const MAX_LABEL = 38;
-const MAX_COND = 52;
-const COND_LINE = 24;
+const NAME_PX = 7.3;
+const WHERE_PX = 6;
+const COND_PX = 6.4;
+const CODE_PX = 6.3;
 
 const KIND_PREFIX: Record<string, string> = {
   else: 'else ',
@@ -90,27 +140,6 @@ const KIND_PREFIX: Record<string, string> = {
   default: 'default ',
   catch: 'catch ',
 };
-
-/** Wrap at a space before COND_LINE characters; the rest (clipped) is the second line. */
-function wrapLabel(text: string): string[] {
-  if (text.length <= COND_LINE) {
-    return [text];
-  }
-  const cut = text.lastIndexOf(' ', COND_LINE);
-  const at = cut > 8 ? cut : COND_LINE;
-  return [text.slice(0, at).trimEnd(), clipEnd(text.slice(at).trimStart(), COND_LINE)];
-}
-
-/** What must hold for the first call of an edge, outermost condition first. */
-function edgeLabel(calls: GraphCall[]): string {
-  const first = calls[0];
-  const text = first.conds.length
-    ? first.conds.map((c) => `${KIND_PREFIX[c.kind] ?? ''}${c.text}`).join(' ∧ ')
-    : 'always';
-  const more = calls.length > 1 ? ` (+${calls.length - 1})` : '';
-  return `${clipEnd(text.replace(/\s+/g, ' '), MAX_COND)}${more}`;
-}
-const MAX_WHERE = 44;
 
 /** Keep the END of a long string (file name and line matter most). */
 function clipStart(s: string, max: number): string {
@@ -121,42 +150,106 @@ function clipEnd(s: string, max: number): string {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-/** Box width from BOTH lines, so neither the name nor the path can overflow. */
-function nodeWidth(label: string, whereLabel: string): number {
-  return Math.min(
-    420,
-    Math.max(110, Math.round(Math.max(label.length * 7.4, whereLabel.length * 6.3) + 28)),
-  );
+/** Word-wrap `text` to `width` characters, at most `maxLines` lines (the last one clipped). */
+export function wrap(text: string, width: number, maxLines: number): string[] {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ');
+  const lines: string[] = [];
+  let cur = '';
+  for (let word of words) {
+    while (word.length > width) {
+      if (cur) {
+        lines.push(cur);
+        cur = '';
+      }
+      lines.push(word.slice(0, width));
+      word = word.slice(width);
+    }
+    if (cur && cur.length + 1 + word.length > width) {
+      lines.push(cur);
+      cur = word;
+    } else {
+      cur = cur ? `${cur} ${word}` : word;
+    }
+  }
+  if (cur) {
+    lines.push(cur);
+  }
+  if (lines.length > maxLines) {
+    const kept = lines.slice(0, maxLines);
+    kept[maxLines - 1] = clipEnd(`${kept[maxLines - 1]} …`, width);
+    return kept;
+  }
+  return lines;
+}
+
+function condText(call: GraphCall): string {
+  return call.conds.length
+    ? call.conds.map((c) => `${KIND_PREFIX[c.kind] ?? ''}${c.text}`).join(' ∧ ')
+    : 'always';
+}
+
+/** The function's own source, dedented, with the lines that hold outgoing calls marked. */
+function codeOf(
+  fn: FunctionDef,
+  text: string | undefined,
+  callLines: ReadonlySet<number>,
+  chars: number,
+): CardCode {
+  if (text === undefined) {
+    return { start: fn.startLine, lines: [], marks: [], truncated: false, available: false };
+  }
+  const end = Math.min(fn.endLine, fn.startLine + MAX_CODE - 1);
+  const raw = text
+    .split(/\r?\n/)
+    .slice(fn.startLine, end + 1)
+    .map((l) => l.replace(/\t/g, '  ').trimEnd());
+  // Dedent by the indentation of the function's first line, keeping the body's own nesting.
+  const base = raw.length ? raw[0].length - raw[0].trimStart().length : 0;
+  const lines = raw.map((l) => {
+    const own = l.length - l.trimStart().length;
+    return clipEnd(l.slice(Math.min(base, own)), chars);
+  });
+  const marks: number[] = [];
+  lines.forEach((_, i) => {
+    if (callLines.has(fn.startLine + i)) {
+      marks.push(i);
+    }
+  });
+  return { start: fn.startLine, lines, marks, truncated: end < fn.endLine, available: true };
 }
 
 /** Breadth-first walk up the callers of `target`, merging shared functions. */
 export function buildGraph(index: CallIndex, target: FunctionDef, opts: GraphOptions): GraphData {
   const nodes = new Map<string, GraphNode>();
+  const defs = new Map<string, FunctionDef>();
   const edges: GraphEdge[] = [];
   let truncated = false;
 
   const addNode = (fn: FunctionDef, depth: number): GraphNode => {
-    const params =
-      (fn.params ?? '').length > 40 ? `${(fn.params ?? '').slice(0, 39)}…` : (fn.params ?? '');
+    const expanded = opts.codeAll === true || opts.expanded?.has(fn.key) === true;
+    const w = expanded ? CARD_W_CODE : CARD_W;
+    const params = fn.params ?? '';
     const where = `${opts.displayPath(fn.file)}:${fn.startLine + 1}`;
-    const label = clipEnd(`${fn.qualified}(${params})`, MAX_LABEL);
-    const whereLabel = clipStart(where, MAX_WHERE);
     const node: GraphNode = {
       id: fn.key,
       name: fn.qualified,
       params,
-      label,
-      whereLabel,
+      label: clipEnd(`${fn.qualified}(${params})`, Math.floor((w - 44) / NAME_PX)),
+      whereLabel: clipStart(where, Math.floor((w - 24) / WHERE_PX)),
       where,
       file: fn.file,
       line: fn.startLine,
       col: fn.startCol,
       depth,
       target: fn.key === target.key,
-      w: nodeWidth(label, whereLabel),
-      h: NODE_H,
+      w,
+      h: HEAD_H,
+      rows: [],
+      expanded,
+      codeY: HEAD_H,
     };
     nodes.set(fn.key, node);
+    defs.set(fn.key, fn);
     return node;
   };
 
@@ -198,21 +291,61 @@ export function buildGraph(index: CallIndex, target: FunctionDef, opts: GraphOpt
         file: g.caller.file,
         confidence: g.confidence,
         calls,
-        label: edgeLabel(calls),
-        labelLines: wrapLabel(edgeLabel(calls)),
+        rowY: 0,
       });
     }
   }
 
+  // Each card lists its outgoing calls with their conditions, and optionally its code.
   const list = [...nodes.values()];
-  // Columns are spaced to leave room for the condition written on each edge.
-  const gap = Math.max(70, Math.min(300, Math.max(0, ...edges.flatMap((e) => e.labelLines.map((l) => l.length))) * 6 + 44));
-  const layered = layeredLayout(list, edges, gap);
-  const forced = forceLayout(list, edges, layered, 150 + (gap - 70) / 2);
+  for (const node of list) {
+    const out = edges
+      .filter((e) => e.from === node.id)
+      .sort((a, b) => a.calls[0].line - b.calls[0].line);
+    const chars = Math.floor((node.w - 28) / COND_PX);
+    let y = HEAD_H;
+    const callLines = new Set<number>();
+    for (const e of out) {
+      const lines: string[] = [];
+      e.calls.slice(0, MAX_CALLS).forEach((c) => {
+        lines.push(...wrap(`L${c.line + 1}  ${condText(c)}`, chars, MAX_CALL_LINES));
+      });
+      if (e.calls.length > MAX_CALLS) {
+        lines.push(`+${e.calls.length - MAX_CALLS} more calls (click the arrow)`);
+      }
+      for (const c of e.calls) {
+        callLines.add(c.line);
+      }
+      const to = nodes.get(e.to);
+      const title = `→ ${e.to === node.id ? 'itself' : (to?.name ?? '')}${e.calls.length > 1 ? `  ×${e.calls.length}` : ''}`;
+      const h = TITLE_H + lines.length * COND_LH + ROW_GAP;
+      node.rows.push({ to: e.to, title, lines, y, h });
+      e.rowY = y + TITLE_H / 2;
+      y += h;
+    }
+    node.codeY = y;
+    if (node.expanded) {
+      const fn = defs.get(node.id) as FunctionDef;
+      node.code = codeOf(
+        fn,
+        opts.source?.(fn.file),
+        callLines,
+        Math.floor((node.w - 56) / CODE_PX),
+      );
+      const shown = node.code.available ? node.code.lines.length + (node.code.truncated ? 1 : 0) : 1;
+      y += 10 + shown * CODE_LH + 6;
+    }
+    node.h = Math.max(HEAD_H + 6, y + (node.rows.length && !node.expanded ? 2 : 0));
+  }
+
+  const layered = layeredLayout(list, edges);
+  const forced = forceLayout(list, edges, layered);
   return {
+    root: target.key,
     nodes: list,
     edges,
     truncated,
+    codeAll: opts.codeAll === true,
     layouts: { path: finish(list, edges, layered), compact: finish(list, edges, forced) },
   };
 }
@@ -222,9 +355,9 @@ type Positions = Record<string, Pos>;
 /**
  * "By path": one column per hop from the target (callers on the left, the
  * target on the right), rows ordered by barycentre sweeps to keep edges short
- * and uncrossed.
+ * and uncrossed. Cards have different heights, so a column is stacked by them.
  */
-export function layeredLayout(nodes: GraphNode[], edges: GraphEdge[], gap = 70): Positions {
+export function layeredLayout(nodes: GraphNode[], edges: GraphEdge[], gap = COL_GAP): Positions {
   const maxDepth = Math.max(0, ...nodes.map((n) => n.depth));
   const columns: GraphNode[][] = Array.from({ length: maxDepth + 1 }, () => []);
   for (const n of nodes) {
@@ -239,16 +372,25 @@ export function layeredLayout(nodes: GraphNode[], edges: GraphEdge[], gap = 70):
     (neighbours.get(e.to) ?? neighbours.set(e.to, []).get(e.to))?.push(e.from);
   }
 
-  // x: deepest column leftmost.
   const pos: Positions = {};
-  const rowGap = NODE_H + 18;
+  const stack = (col: GraphNode[]) => {
+    const total = col.reduce((s, n) => s + n.h, 0) + ROW_SPACING * Math.max(0, col.length - 1);
+    let y = -total / 2;
+    for (const n of col) {
+      pos[n.id].y = y + n.h / 2;
+      y += n.h + ROW_SPACING;
+    }
+  };
+
+  // x: deepest column leftmost.
   let x = 0;
   for (let d = maxDepth; d >= 0; d--) {
     const colW = Math.max(0, ...columns[d].map((n) => n.w));
     x += colW / 2;
-    columns[d].forEach((n, i) => {
-      pos[n.id] = { x, y: (i - (columns[d].length - 1) / 2) * rowGap };
-    });
+    for (const n of columns[d]) {
+      pos[n.id] = { x, y: 0 };
+    }
+    stack(columns[d]);
     x += colW / 2 + gap;
   }
 
@@ -260,10 +402,8 @@ export function layeredLayout(nodes: GraphNode[], edges: GraphEdge[], gap = 70):
       key.set(n.id, ys.length ? ys.reduce((a, b) => a + b, 0) / ys.length : pos[n.id].y);
     }
     const order = [...col].sort((a, b) => (key.get(a.id) ?? 0) - (key.get(b.id) ?? 0));
-    order.forEach((n, i) => {
-      pos[n.id].y = (i - (order.length - 1) / 2) * rowGap;
-    });
     columns[d] = order;
+    stack(order);
   };
   for (let iter = 0; iter < 8; iter++) {
     for (let d = 0; d <= maxDepth; d++) {
@@ -286,7 +426,7 @@ export function forceLayout(
   nodes: GraphNode[],
   edges: GraphEdge[],
   start: Positions,
-  k = 150,
+  k = 260,
 ): Positions {
   const n = nodes.length;
   const pos: Positions = {};
@@ -299,8 +439,9 @@ export function forceLayout(
   }
   const iterations = 300;
   const real = edges.filter((e) => e.from !== e.to);
+  const idx = new Map(nodes.map((nd, i) => [nd.id, i]));
   for (let it = 0; it < iterations; it++) {
-    const t = 40 * (1 - it / iterations) + 0.5;
+    const t = 60 * (1 - it / iterations) + 0.5;
     const dx = new Float64Array(n);
     const dy = new Float64Array(n);
     for (let i = 0; i < n; i++) {
@@ -319,7 +460,6 @@ export function forceLayout(
         dy[j] -= ey * f;
       }
     }
-    const idx = new Map(nodes.map((nd, i) => [nd.id, i]));
     for (const e of real) {
       const i = idx.get(e.from) as number;
       const j = idx.get(e.to) as number;
@@ -352,8 +492,8 @@ export function forceLayout(
 
 /** Push overlapping node rectangles apart along their smaller overlap axis. */
 function separate(nodes: GraphNode[], pos: Positions): void {
-  const gap = 14;
-  for (let pass = 0; pass < 80; pass++) {
+  const gap = 18;
+  for (let pass = 0; pass < 120; pass++) {
     let moved = false;
     for (let i = 0; i < nodes.length; i++) {
       for (let j = i + 1; j < nodes.length; j++) {

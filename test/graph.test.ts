@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { buildGraph, type GraphData } from '../src/view/graph';
+import { buildGraph, wrap, type GraphData } from '../src/view/graph';
 import { renderGraphPage } from '../src/view/graphPage';
 import { fn, workspace } from './helpers';
 
@@ -137,11 +137,13 @@ test('graph page script draws nodes/edges, toggles layout, and reports clicks', 
     true,
   );
 
-  // Conditions are written on the edges; the unconditional call says so.
-  const labels = q('.edge').map((e) =>
-    [...e.querySelectorAll('text.cond')].map((t) => t.textContent).join(' '),
+  // Each caller's card lists the calls it makes with the conditions to reach them.
+  const cardA = q('.node').find((n) => /^a\(/.test(n.querySelector('.name')?.textContent ?? ''));
+  assert.match(cardA?.querySelector('.rt')?.textContent ?? '', /^→ leaf\s+×2$/);
+  assert.deepEqual(
+    [...(cardA?.querySelectorAll('.cd') ?? [])].map((t) => t.textContent),
+    ['L4 q', 'L5 always'],
   );
-  assert.deepEqual(labels.sort(), ['always', 'q (+1)']);
   // Clicking an edge lists every call with its full condition chain; rows jump to the code.
   const detail = w.document.getElementById('detail') as HTMLElement;
   assert.equal(detail.hidden, true);
@@ -158,9 +160,21 @@ test('graph page script draws nodes/edges, toggles layout, and reports clicks', 
   assert.equal(open.line, 3);
   (detail.querySelector('.chip') as HTMLElement).click();
   assert.equal((sent.at(-1) as Record<string, unknown>).line, 2); // the `if q:` line
-  // the Conditions button hides the edge labels
+  // the </> button on a card asks for its code; the Code button asks for all of it
+  (cardA?.querySelector('.tog') as unknown as SVGElement).dispatchEvent(
+    new w.MouseEvent('click', { bubbles: true }),
+  );
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
+    type: 'toggleCode',
+    id: g.nodes.find((n) => n.name === 'a')?.id,
+  });
   (w.document.getElementById('cd') as HTMLElement).click();
-  assert.ok(w.document.getElementById('svg')?.classList.contains('hideCond'));
+  assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), { type: 'codeAll', on: true });
+  // clicking a row title opens the same details as clicking its arrow
+  (cardA?.querySelector('.rt') as unknown as SVGElement).dispatchEvent(
+    new w.MouseEvent('click', { bubbles: true }),
+  );
+  assert.equal(detail.hidden, false);
   q('.node.target')[0].dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
   assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
     type: 'focus',
@@ -169,7 +183,7 @@ test('graph page script draws nodes/edges, toggles layout, and reports clicks', 
   assert.ok(!dom.serialize().includes('style="'), 'no inline style attributes (CSP)');
 });
 
-test('node boxes are wide enough for their text; long paths/params are clipped, not overflowing', async () => {
+test('cards are wide enough for their text; long paths/params are clipped, not overflowing', async () => {
   const long =
     'a/very/deeply/nested/directory/structure/with/many/segments/and_a_long_file_name.py';
   const params = Array.from({ length: 12 }, (_, i) => `argument_${i}`).join(', ');
@@ -179,16 +193,79 @@ test('node boxes are wide enough for their text; long paths/params are clipped, 
   });
   const g = buildGraph(ix.index, fn(ix, 'target'), opts);
   for (const n of g.nodes) {
-    assert.ok(n.label.length <= 44, `label ${n.label.length}`);
-    assert.ok(n.whereLabel.length <= 52, `where ${n.whereLabel.length}`);
-    // widths budget 7.4px/char for the name line and 6.3px/char for the path line
-    assert.ok(
-      n.w >= n.label.length * 7.4 + 20 && n.w >= n.whereLabel.length * 6.3 + 20,
-      `${n.name}: w=${n.w}`,
-    );
+    // widths budget 7.3px/char for the name line and 6px/char for the path line (+ the </> button)
+    assert.ok(n.label.length * 7.3 + 44 <= n.w, `${n.name} label ${n.label.length} in ${n.w}`);
+    assert.ok(n.whereLabel.length * 6 + 24 <= n.w, `${n.name} where in ${n.w}`);
   }
   const t = g.nodes.find((n) => n.target);
   assert.match(t?.whereLabel ?? '', /^….*and_a_long_file_name\.py:1$/); // file name + line survive
   assert.match(t?.label ?? '', /…$/);
   assert.match(t?.where ?? '', /^a\/very/); // full text kept for the tooltip
+});
+
+test('wrap breaks at spaces, splits over-long words and clips with an ellipsis', () => {
+  assert.deepEqual(wrap('aa bb cc', 5, 3), ['aa bb', 'cc']);
+  assert.deepEqual(wrap('abcdefghij', 4, 5), ['abcd', 'efgh', 'ij']);
+  const clipped = wrap('one two three four five six seven', 8, 2);
+  assert.equal(clipped.length, 2);
+  assert.match(clipped[1], /…$/);
+  assert.ok(clipped.every((l) => l.length <= 8));
+});
+
+test('cards list their calls with conditions; edges start at that row', async () => {
+  const ix = await workspace({
+    'a.py': `def leaf(): pass
+def a(x, y):
+    if x > 0 and not y:
+        leaf()
+    for i in range(3):
+        leaf()
+    other()
+def other(): leaf()
+`,
+  });
+  const g = buildGraph(ix.index, fn(ix, 'leaf'), opts);
+  const a = g.nodes.find((n) => n.name === 'a');
+  assert.deepEqual(a?.rows.map((r) => r.title), ['→ leaf  ×2', '→ other']); // ordered by line
+  assert.match(a?.rows[0].lines.join(' ') ?? '', /L4 x > 0 and not y/);
+  assert.match(a?.rows[0].lines.join(' ') ?? '', /L6 loop .*range\(3\)/);
+  assert.match(a?.rows[1].lines.join(' ') ?? '', /L7 always/);
+  const edge = g.edges.find((e) => e.from === a?.id);
+  assert.equal(edge?.rowY, (a?.rows[0].y ?? 0) + 8);
+  assert.ok((a?.h ?? 0) > 40 + (a?.rows[0].lines.length ?? 0) * 13); // the card grows with its rows
+  assert.deepEqual(overlaps(g, 'path'), []);
+});
+
+test('the code view shows the function with its call lines marked, and layouts still do not overlap', async () => {
+  const src = `def leaf(): pass
+def a(x):
+    # decide
+    if x:
+        leaf()
+    return 1
+def b(): a(1)
+`;
+  const ix = await workspace({ 'a.py': src });
+  const file = [...(ix.index as unknown as { files: Map<string, unknown> }).files.keys()][0];
+  const base = { ...opts, source: (f: string) => (f === file ? src : undefined) };
+  const closed = buildGraph(ix.index, fn(ix, 'leaf'), base);
+  assert.ok(closed.nodes.every((n) => !n.expanded && !n.code));
+
+  const a = closed.nodes.find((n) => n.name === 'a');
+  const open = buildGraph(ix.index, fn(ix, 'leaf'), { ...base, expanded: new Set([a?.id as string]) });
+  const card = open.nodes.find((n) => n.name === 'a');
+  assert.equal(card?.expanded, true);
+  assert.deepEqual(card?.code?.lines, ['def a(x):', '    # decide', '    if x:', '        leaf()', '    return 1']);
+  assert.deepEqual(card?.code?.marks, [3]); // the `leaf()` line
+  assert.equal(card?.code?.start, 1);
+  assert.ok((card?.w ?? 0) > (a?.w ?? 0) && (card?.h ?? 0) > (a?.h ?? 0));
+  assert.deepEqual(overlaps(open, 'path'), []);
+  assert.deepEqual(overlaps(open, 'compact'), []);
+
+  const all = buildGraph(ix.index, fn(ix, 'leaf'), { ...base, codeAll: true });
+  assert.ok(all.nodes.every((n) => n.expanded) && all.codeAll);
+
+  // unreadable source is reported, not thrown
+  const none = buildGraph(ix.index, fn(ix, 'leaf'), { ...opts, codeAll: true });
+  assert.equal(none.nodes[0].code?.available, false);
 });

@@ -20,29 +20,25 @@ const STYLE = `
   .edge.amb path { stroke-dasharray: 5 4; }
   .edge .hit { stroke: transparent; stroke-width: 12; cursor: pointer; }
   .edge:hover path:not(.hit) { stroke: var(--vscode-foreground); stroke-width: 2.2; }
-  .edge text { fill: var(--vscode-descriptionForeground); font-size: 11px; text-anchor: middle; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 4px; }
-  .edge.sel path:not(.hit) { stroke: var(--vscode-focusBorder); stroke-width: 2.6; }
-  .edge text.cond { font-size: 11.5px; }
-  .edge text.cond.start { text-anchor: start; }
-  .hideCond .edge text.cond { display: none; }
-  .detail { border-top: 1px solid var(--vscode-panel-border, transparent); padding: 6px 12px 8px; max-height: 34%; overflow: auto; }
-  .detail[hidden] { display: none; }
-  .detail h4 { margin: 0 0 4px; font-weight: 600; }
-  .detail .site { display: flex; gap: 10px; padding: 2px 0; cursor: pointer; flex-wrap: wrap; align-items: baseline; }
-  .detail .site:hover { background: var(--vscode-list-hoverBackground); }
-  .detail .ln { color: var(--vscode-descriptionForeground); min-width: 4ch; }
-  .detail .call { font-family: var(--vscode-editor-font-family, monospace); }
-  .detail .chip { font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-textLink-foreground); cursor: pointer; }
-  .detail .chip i { font-style: italic; color: var(--vscode-descriptionForeground); margin-right: 4px; }
-  .detail .and { color: var(--vscode-descriptionForeground); margin: 0 4px; }
-  .detail .always { color: var(--vscode-descriptionForeground); font-style: italic; }
   .arrow { fill: var(--vscode-descriptionForeground); }
   .node rect { fill: var(--vscode-editor-background); stroke: var(--vscode-foreground); stroke-opacity: .55; stroke-width: 1; rx: 6; }
   .node.target rect { stroke-opacity: 1; stroke-width: 2.5; }
   .node:hover rect { stroke-opacity: 1; }
   .node { cursor: pointer; }
-  .node .name { fill: var(--vscode-foreground); font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; text-anchor: middle; }
-  .node .where { fill: var(--vscode-descriptionForeground); font-size: 10px; text-anchor: middle; }
+  .node .name { fill: var(--vscode-foreground); font-family: var(--vscode-editor-font-family, monospace); font-size: 12px; }
+  .node .where { fill: var(--vscode-descriptionForeground); font-size: 10px; }
+  .node .rt { fill: var(--vscode-foreground); font-size: 11px; font-weight: 600; cursor: pointer; }
+  .node .rt:hover { text-decoration: underline; }
+  .node .cd { fill: var(--vscode-descriptionForeground); font-family: var(--vscode-editor-font-family, monospace); font-size: 10.5px; }
+  .node .sep { stroke: var(--vscode-descriptionForeground); stroke-opacity: .35; }
+  .node .code { fill: var(--vscode-foreground); font-family: var(--vscode-editor-font-family, monospace); font-size: 10.5px; white-space: pre; cursor: pointer; }
+  .node .code:hover { text-decoration: underline; }
+  .node .lnum { fill: var(--vscode-descriptionForeground); font-size: 9px; text-anchor: end; }
+  .node .mark { fill: var(--vscode-editor-findMatchHighlightBackground, var(--vscode-editor-selectionBackground)); }
+  .node .tog rect { fill: transparent; stroke: var(--vscode-descriptionForeground); stroke-width: 1; rx: 3; }
+  .node .tog.on rect { fill: var(--vscode-button-background); stroke: var(--vscode-button-background); }
+  .node .tog text { fill: var(--vscode-foreground); font-size: 9px; text-anchor: middle; pointer-events: none; }
+  .node .tog { cursor: pointer; }
   .empty { padding: 24px; color: var(--vscode-descriptionForeground); }
 `;
 
@@ -118,67 +114,108 @@ const SCRIPT = `
     const L = data.layouts[layout];
     const byId = {};
     data.nodes.forEach((n) => { byId[n.id] = n; });
+    const edgeOf = (from, to) => data.edges.find((x) => x.from === from && x.to === to);
     const gEdges = el('g', {}, vp), gNodes = el('g', {}, vp);
+    const select = (e, g) => {
+      selected = e;
+      gEdges.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel'));
+      if (g) g.classList.add('sel');
+      showDetail(e, byId[e.from], byId[e.to]);
+    };
+    const edgeEls = new Map();
     data.edges.forEach((e) => {
       const a = byId[e.from], b = byId[e.to];
       if (!a || !b) return;
       const pa = L.pos[a.id], pb = L.pos[b.id];
       const g = el('g', { class: 'edge' + (e.confidence === 'ambiguous' ? ' amb' : '') }, gEdges);
-      let d, mid, cx = null;
+      // Leaves the caller's card at the row that lists this call; arrives at the callee's header.
+      const sy = pa.y - a.h / 2 + e.rowY, ey = pb.y - b.h / 2 + 20;
+      let d, mid;
       if (a.id === b.id) {
-        d = 'M ' + (pa.x - 14) + ' ' + (pa.y - a.h / 2) + ' c -30 -38 58 -38 28 0';
-        mid = { x: pa.x, y: pa.y - a.h / 2 - 26 };
-      } else if (layout === 'path' && pb.x - b.w / 2 > pa.x + a.w / 2 + 8) {
-        const x1 = pa.x + a.w / 2, x2 = pb.x - b.w / 2, c = (x2 - x1) / 2;
-        d = 'M ' + x1 + ' ' + pa.y + ' C ' + (x1 + c) + ' ' + pa.y + ' ' + (x2 - c) + ' ' + pb.y + ' ' + x2 + ' ' + pb.y;
-        mid = { x: (x1 + x2) / 2, y: (pa.y + pb.y) / 2 };
-        cx = { x: x1 + 8, y: pa.y };
+        const x = pa.x + a.w / 2;
+        d = 'M ' + x + ' ' + sy + ' C ' + (x + 50) + ' ' + sy + ' ' + (x + 50) + ' ' + (pa.y - a.h / 2 + 20) + ' ' + x + ' ' + (pa.y - a.h / 2 + 20);
+        mid = { x: x + 40, y: (sy + pa.y - a.h / 2 + 20) / 2 };
+      } else if (pb.x - b.w / 2 > pa.x + a.w / 2 + 8) {
+        const x1 = pa.x + a.w / 2, x2 = pb.x - b.w / 2, c = Math.max(30, (x2 - x1) / 2);
+        d = 'M ' + x1 + ' ' + sy + ' C ' + (x1 + c) + ' ' + sy + ' ' + (x2 - c) + ' ' + ey + ' ' + x2 + ' ' + ey;
+        mid = { x: (x1 + x2) / 2, y: (sy + ey) / 2 };
+      } else if (pa.x - a.w / 2 > pb.x + b.w / 2 + 8) {
+        const x1 = pa.x - a.w / 2, x2 = pb.x + b.w / 2, c = Math.max(30, (x1 - x2) / 2);
+        d = 'M ' + x1 + ' ' + sy + ' C ' + (x1 - c) + ' ' + sy + ' ' + (x2 + c) + ' ' + ey + ' ' + x2 + ' ' + ey;
+        mid = { x: (x1 + x2) / 2, y: (sy + ey) / 2 };
       } else {
-        const s = clip(a, pa, pb), t = clip(b, pb, pa);
-        d = 'M ' + s.x + ' ' + s.y + ' L ' + t.x + ' ' + t.y;
-        mid = { x: (s.x + t.x) / 2, y: (s.y + t.y) / 2 };
+        // stacked in the same column: loop around the right-hand side
+        const x1 = pa.x + a.w / 2, x2 = pb.x + b.w / 2, o = 56;
+        d = 'M ' + x1 + ' ' + sy + ' C ' + (x1 + o) + ' ' + sy + ' ' + (x2 + o) + ' ' + ey + ' ' + x2 + ' ' + ey;
+        mid = { x: Math.max(x1, x2) + o * 0.75, y: (sy + ey) / 2 };
       }
       el('path', { d, class: 'hit' }, g);
       el('path', { d, 'marker-end': 'url(#arrow)' }, g);
-      if (e.calls.length > 1) el('text', { x: mid.x, y: mid.y - 4 }, g).textContent = '\\u00d7' + e.calls.length;
-      // Conditions sit just above the edge where it leaves its caller (edges converge on the callee).
-      const n = e.labelLines.length;
-      e.labelLines.forEach((line, i) => {
-        if (cx) el('text', { class: 'cond start', x: cx.x, y: cx.y - 6 - (n - 1 - i) * 13 }, g).textContent = line;
-        else el('text', { class: 'cond', x: mid.x, y: mid.y + 11 + i * 13 }, g).textContent = line;
-      });
+      if (e.calls.length > 1) el('text', { x: mid.x, y: mid.y - 4 }, g).textContent = '×' + e.calls.length;
       el('title', {}, g).textContent = tip(e);
-      if (selected === e) g.classList.add('sel');
-      g.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        selected = e;
-        gEdges.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel'));
-        g.classList.add('sel');
-        showDetail(e, a, b);
-      });
+      g.addEventListener('click', (ev) => { ev.stopPropagation(); select(e, g); });
+      edgeEls.set(e, g);
     });
     data.nodes.forEach((n) => {
       const p = L.pos[n.id];
       const g = el('g', { class: 'node' + (n.target ? ' target' : ''), transform: 'translate(' + (p.x - n.w / 2) + ' ' + (p.y - n.h / 2) + ')' }, gNodes);
       el('rect', { width: n.w, height: n.h }, g);
-      el('text', { class: 'name', x: n.w / 2, y: 17 }, g).textContent = n.label;
-      el('text', { class: 'where', x: n.w / 2, y: 33 }, g).textContent = n.whereLabel;
+      el('text', { class: 'name', x: 12, y: 17 }, g).textContent = n.label;
+      el('text', { class: 'where', x: 12, y: 31 }, g).textContent = n.whereLabel;
       el('title', {}, g).textContent = n.name + '(' + n.params + ')\\n' + n.where + '\\nclick: open · double-click: trace this';
       g.addEventListener('click', () => post({ type: 'open', file: n.file, line: n.line, col: n.col }));
       g.addEventListener('dblclick', () => post({ type: 'focus', key: n.id }));
+      // show / hide this function's code
+      const tog = el('g', { class: 'tog' + (n.expanded ? ' on' : ''), transform: 'translate(' + (n.w - 30) + ' 7)' }, g);
+      el('rect', { width: 22, height: 15 }, tog);
+      el('text', { x: 11, y: 11 }, tog).textContent = '</>';
+      el('title', {}, tog).textContent = n.expanded ? 'Hide code' : 'Show code';
+      tog.addEventListener('click', (ev) => { ev.stopPropagation(); post({ type: 'toggleCode', id: n.id }); });
+      tog.addEventListener('dblclick', (ev) => ev.stopPropagation());
+      // the calls this function makes, with the conditions to reach each
+      n.rows.forEach((r) => {
+        const t = el('text', { class: 'rt', x: 12, y: r.y + 12 }, g);
+        t.textContent = r.title;
+        t.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          const e = edgeOf(n.id, r.to);
+          if (e) select(e, edgeEls.get(e));
+        });
+        t.addEventListener('dblclick', (ev) => ev.stopPropagation());
+        r.lines.forEach((line, i) => { el('text', { class: 'cd', x: 20, y: r.y + 16 + 10 + i * 13 }, g).textContent = line; });
+      });
+      if (n.expanded) {
+        if (n.rows.length) el('line', { class: 'sep', x1: 8, x2: n.w - 8, y1: n.codeY + 2, y2: n.codeY + 2 }, g);
+        const c = n.code;
+        if (!c || !c.available) {
+          el('text', { class: 'cd', x: 12, y: n.codeY + 18 }, g).textContent = 'source not available';
+        } else {
+          c.lines.forEach((line, i) => {
+            const y = n.codeY + 10 + i * 13;
+            if (c.marks.includes(i)) el('rect', { class: 'mark', x: 6, y: y - 1, width: n.w - 12, height: 13 }, g);
+            el('text', { class: 'lnum', x: 36, y: y + 9 }, g).textContent = String(c.start + i + 1);
+            const t = el('text', { class: 'code', x: 42, y: y + 9, 'xml:space': 'preserve' }, g);
+            t.textContent = line;
+            t.addEventListener('click', (ev) => { ev.stopPropagation(); post({ type: 'open', file: n.file, line: c.start + i, col: 0 }); });
+            t.addEventListener('dblclick', (ev) => ev.stopPropagation());
+          });
+          if (c.truncated) el('text', { class: 'cd', x: 42, y: n.codeY + 10 + c.lines.length * 13 + 9 }, g).textContent = '…';
+        }
+      }
     });
     const L2 = data.layouts;
     info.textContent = data.nodes.length + ' functions · ' + data.edges.length + ' links · link length ' + L.length +
       ' (by path ' + L2.path.length + ' / shortest ' + L2.compact.length + ')' + (data.truncated ? ' · truncated' : '');
     document.getElementById('lp').classList.toggle('on', layout === 'path');
     document.getElementById('lc').classList.toggle('on', layout === 'compact');
+    document.getElementById('cd').classList.toggle('on', !!data.codeAll);
     post({ type: 'rendered', nodes: data.nodes.length });
   };
   const setLayout = (l) => { layout = l; draw(); fit(); post({ type: 'layout', layout: l }); };
   document.getElementById('lp').addEventListener('click', () => setLayout('path'));
   document.getElementById('lc').addEventListener('click', () => setLayout('compact'));
   const cd = document.getElementById('cd');
-  cd.addEventListener('click', () => { const on = svg.classList.toggle('hideCond'); cd.classList.toggle('on', !on); });
+  cd.addEventListener('click', () => post({ type: 'codeAll', on: !(data && data.codeAll) }));
   svg.addEventListener('click', () => { if (moved) return; selected = null; detail.hidden = true; vp.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); });
   document.getElementById('fit').addEventListener('click', () => { touched = false; fit(true); });
   svg.addEventListener('wheel', (e) => {
@@ -197,8 +234,12 @@ const SCRIPT = `
   window.addEventListener('message', (e) => {
     const m = e.data;
     if (m.type === 'graph') {
+      // the same trace redrawn (code shown/hidden, edit): keep the user's viewpoint
+      const same = data && data.root === m.data.root;
       data = m.data; if (m.layout) layout = m.layout;
-      touched = false; draw(); fit();
+      if (!same) touched = false;
+      draw();
+      if (!same) fit();
     }
   });
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (!touched) fit(); }).observe(svg);
@@ -215,7 +256,7 @@ export function renderGraphPage(nonce: string, cspSource: string): string {
 <div class="bar">
   <button id="lp" class="on" title="Columns by number of hops from the traced function">By path</button>
   <button id="lc" title="Spring layout that minimizes the total length of connections">Shortest links</button>
-  <button id="cd" class="on" title="Show the condition needed to reach each call on its edge">Conditions</button>
+  <button id="cd" title="Show the code of every function (or use the &lt;/&gt; button on a card)">Code</button>
   <button id="fit">Fit</button>
   <span class="info" id="info">Run “Trace: Show Callers” first.</span>
 </div>

@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { Indexer } from './core/indexer';
@@ -126,6 +127,9 @@ export function activate(context: vscode.ExtensionContext): TraceApi {
       pushGraph();
     },
     showGraph: () => void safe('graph', showGraph)(),
+    source: (file) =>
+      vscode.workspace.textDocuments.find((d) => d.uri.fsPath === file)?.getText() ??
+      readSource(file),
     info: (message) => void vscode.window.showInformationMessage(message),
   });
 
@@ -415,6 +419,15 @@ async function openLocation(loc: OpenLocation): Promise<void> {
 
 // -------------------------------------------------------------------- graph
 
+/** Source for the graph's code view when the file is not open in an editor. */
+function readSource(file: string): string | undefined {
+  try {
+    return statSync(file).size > 2_000_000 ? undefined : readFileSync(file, 'utf8');
+  } catch {
+    return undefined;
+  }
+}
+
 function pushGraph(): void {
   if (!graphPanel || !graphReady) {
     return;
@@ -465,6 +478,8 @@ async function showGraph(): Promise<void> {
           graphLayout = m.layout === 'compact' ? 'compact' : 'path';
           return;
         case 'open':
+        case 'toggleCode':
+        case 'codeAll':
           controller.handle(m);
           return;
         case 'focus': {
