@@ -67,6 +67,9 @@ export async function run(): Promise<void> {
   await cmd('notifications.clearAll');
   await wait(3000);
   shot('graph');
+  // drop the empty space above and below the drawing: toolbar + the band with the nodes
+  const g = join(out, 'graph.png');
+  execFileSync('convert', [g, '(', '-clone', '0', '-crop', '1370x40+55+66', '+repage', ')', '(', '-clone', '0', '-crop', '1370x200+55+395', '+repage', ')', '-delete', '0', '-append', g]);
   api.send({ type: 'matchByName', value: false });
   console.log('screenshots saved to', out);
 }

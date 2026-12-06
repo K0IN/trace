@@ -1,9 +1,16 @@
 # Trace Callers, see every way your code can reach a function
 
 **Put your cursor in a function and see *all* the call paths that lead to it** — callers, their callers, and so on
-up to the entry points, with the **exact line of every call** and **every condition that has to be true** to get there.
-Python, Go, TypeScript and JavaScript. No language server, no build, no config: it reads your code with
-tree-sitter WASM and works in VS Code, Cursor, VSCodium and Theia.
+up to the entry points, with the **exact line of every call** and **every condition that has to be true** to get there. Build ontop of tree-sitter WASM.
+
+## Supported Languages
+
+| Language | File Extensions |
+| --- | --- |
+| Python | `.py` |
+| Go | `.go` |
+| TypeScript | `.ts`, `.tsx` |
+| JavaScript | `.js`, `.jsx` |
 
 ![The Trace panel next to the code: every caller of chargeCard, the line of each call and the conditions needed to reach it](docs/images/tree.png)
 
@@ -25,13 +32,15 @@ each with the arguments it passes.
 
 **Graph** opens the same trace as a node-link diagram in an editor tab. A function reached by several paths is drawn once.
 
-![The call graph of chargeCard laid out by path: entry points on the left, the traced function on the right](docs/images/graph.png)
+![The call graph of chargeCard laid out by path, with the condition for each call written on its edge](docs/images/graph.png)
 
-- Two auto-layouts: **By path** (columns = number of hops from the target, rows ordered to limit crossings) and
-  **Shortest links** (a spring layout that minimizes the total connection length; the toolbar shows both lengths).
-- `×2` marks several calls on one edge; dashed edges are ambiguous matches; hover an edge for the lines and conditions.
-- Click a node or edge to jump to the code, double-click a node to re-trace from it. Scroll to zoom, drag to pan, **Fit**
-  for the overview.
+- **The condition to take each edge is written on it** (`always`, `order.total > 0 ∧ !opts.dryRun`,
+  `case req.event === 'payment.retry'`, `loop for (const job of queue) ∧ …`). **Click an edge** for the details below the
+  graph: every call with its line, arguments and full chain of conditions; click a row or a condition to jump to the code.
+  The **Conditions** button hides the labels.
+- Two auto-layouts: **By path** (columns = hops from the target) and **Shortest links** (spring layout that minimizes
+  total connection length). `×2` marks several calls on one edge, dashed = ambiguous. Click a node to open it,
+  double-click to re-trace from it; scroll to zoom, drag to pan, **Fit** for the overview.
 
 ### Match by name (fuzzy mode)
 

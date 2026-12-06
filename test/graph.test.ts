@@ -137,10 +137,30 @@ test('graph page script draws nodes/edges, toggles layout, and reports clicks', 
     true,
   );
 
-  q('.edge')[0].dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  // Conditions are written on the edges; the unconditional call says so.
+  const labels = q('.edge').map((e) =>
+    [...e.querySelectorAll('text.cond')].map((t) => t.textContent).join(' '),
+  );
+  assert.deepEqual(labels.sort(), ['always', 'q (+1)']);
+  // Clicking an edge lists every call with its full condition chain; rows jump to the code.
+  const detail = w.document.getElementById('detail') as HTMLElement;
+  assert.equal(detail.hidden, true);
+  const aToLeaf = q('.edge').find((e) => /×2|\u00d72/.test(e.textContent ?? '')) as SVGElement;
+  aToLeaf.dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+  assert.equal(detail.hidden, false);
+  assert.match(detail.textContent ?? '', /a\s+→\s+leaf/);
+  assert.equal(detail.querySelectorAll('.site').length, 2);
+  assert.match(detail.querySelector('.site .chip')?.textContent ?? '', /if\s*q/);
+  assert.match(detail.textContent ?? '', /always/);
+  (detail.querySelector('.site') as HTMLElement).click();
   const open = sent.at(-1) as Record<string, unknown>;
   assert.equal(open.type, 'open');
   assert.equal(open.line, 3);
+  (detail.querySelector('.chip') as HTMLElement).click();
+  assert.equal((sent.at(-1) as Record<string, unknown>).line, 2); // the `if q:` line
+  // the Conditions button hides the edge labels
+  (w.document.getElementById('cd') as HTMLElement).click();
+  assert.ok(w.document.getElementById('svg')?.classList.contains('hideCond'));
   q('.node.target')[0].dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
   assert.deepEqual(JSON.parse(JSON.stringify(sent.at(-1))), {
     type: 'focus',

@@ -21,6 +21,21 @@ const STYLE = `
   .edge .hit { stroke: transparent; stroke-width: 12; cursor: pointer; }
   .edge:hover path:not(.hit) { stroke: var(--vscode-foreground); stroke-width: 2.2; }
   .edge text { fill: var(--vscode-descriptionForeground); font-size: 11px; text-anchor: middle; paint-order: stroke; stroke: var(--vscode-editor-background); stroke-width: 4px; }
+  .edge.sel path:not(.hit) { stroke: var(--vscode-focusBorder); stroke-width: 2.6; }
+  .edge text.cond { font-size: 11.5px; }
+  .edge text.cond.start { text-anchor: start; }
+  .hideCond .edge text.cond { display: none; }
+  .detail { border-top: 1px solid var(--vscode-panel-border, transparent); padding: 6px 12px 8px; max-height: 34%; overflow: auto; }
+  .detail[hidden] { display: none; }
+  .detail h4 { margin: 0 0 4px; font-weight: 600; }
+  .detail .site { display: flex; gap: 10px; padding: 2px 0; cursor: pointer; flex-wrap: wrap; align-items: baseline; }
+  .detail .site:hover { background: var(--vscode-list-hoverBackground); }
+  .detail .ln { color: var(--vscode-descriptionForeground); min-width: 4ch; }
+  .detail .call { font-family: var(--vscode-editor-font-family, monospace); }
+  .detail .chip { font-family: var(--vscode-editor-font-family, monospace); color: var(--vscode-textLink-foreground); cursor: pointer; }
+  .detail .chip i { font-style: italic; color: var(--vscode-descriptionForeground); margin-right: 4px; }
+  .detail .and { color: var(--vscode-descriptionForeground); margin: 0 4px; }
+  .detail .always { color: var(--vscode-descriptionForeground); font-style: italic; }
   .arrow { fill: var(--vscode-descriptionForeground); }
   .node rect { fill: var(--vscode-editor-background); stroke: var(--vscode-foreground); stroke-opacity: .55; stroke-width: 1; rx: 6; }
   .node.target rect { stroke-opacity: 1; stroke-width: 2.5; }
@@ -54,7 +69,7 @@ const SCRIPT = `
     const L = data.layouts[layout], s = size();
     // Default zoom never drops below readable (Fit shows everything): if the drawing is wider than the pane, keep
     // the traced function in view and let the user pan.
-    view.k = Math.max(overview === true ? 0.1 : 0.75, Math.min(1.4, Math.min(s.w / L.width, s.h / L.height)));
+    view.k = Math.max(overview === true ? 0.1 : 0.65, Math.min(1.4, Math.min(s.w / L.width, s.h / L.height)));
     const t = data.nodes.find((n) => n.target), tp = t ? L.pos[t.id] : { x: L.width / 2, y: L.height / 2 };
     const place = (viewport, content, focus) => content * view.k <= viewport
       ? (viewport - content * view.k) / 2
@@ -71,8 +86,34 @@ const SCRIPT = `
     return { x: p.x + dx * t, y: p.y + dy * t };
   };
   const tip = (e) => e.calls.map((c) => 'L' + (c.line + 1) + '  ' + c.text + (c.guards.length ? '\\n    if ' + c.guards.join('  AND  ') : '')).join('\\n');
+  const detail = document.getElementById('detail');
+  const KIND = { if: 'if', else: 'else', loop: 'loop', case: 'case', default: 'default', catch: 'catch', and: '&&', or: '||', exit: 'unless exit' };
+  const div = (cls, parent, text) => { const d = document.createElement('div'); if (cls) d.className = cls; if (text !== undefined) d.textContent = text; if (parent) parent.appendChild(d); return d; };
+  const span = (cls, parent, text) => { const d = document.createElement('span'); d.className = cls; d.textContent = text; parent.appendChild(d); return d; };
+  const showDetail = (e, from, to) => {
+    detail.replaceChildren();
+    detail.hidden = false;
+    detail.appendChild(document.createElement('h4')).textContent = from.name + '  \\u2192  ' + to.name;
+    e.calls.forEach((c) => {
+      const row = div('site', detail);
+      span('ln', row, 'L' + (c.line + 1));
+      span('call', row, c.text);
+      const conds = span('conds', row, '');
+      if (!c.conds.length) span('always', conds, 'always');
+      c.conds.forEach((g, i) => {
+        if (i) span('and', conds, '\\u2227');
+        const chip = span('chip', conds, '');
+        const k = document.createElement('i'); k.textContent = KIND[g.kind] || g.kind; chip.appendChild(k);
+        chip.appendChild(document.createTextNode(g.text));
+        chip.addEventListener('click', (ev) => { ev.stopPropagation(); post({ type: 'open', file: e.file, line: g.line, col: 0 }); });
+      });
+      row.addEventListener('click', () => post({ type: 'open', file: e.file, line: c.line, col: c.col, endLine: c.endLine, endCol: c.endCol }));
+    });
+  };
+  let selected = null;
   const draw = () => {
     vp.replaceChildren();
+    detail.hidden = true; selected = null;
     if (!data || !data.nodes.length) return;
     const L = data.layouts[layout];
     const byId = {};
@@ -83,7 +124,7 @@ const SCRIPT = `
       if (!a || !b) return;
       const pa = L.pos[a.id], pb = L.pos[b.id];
       const g = el('g', { class: 'edge' + (e.confidence === 'ambiguous' ? ' amb' : '') }, gEdges);
-      let d, mid;
+      let d, mid, cx = null;
       if (a.id === b.id) {
         d = 'M ' + (pa.x - 14) + ' ' + (pa.y - a.h / 2) + ' c -30 -38 58 -38 28 0';
         mid = { x: pa.x, y: pa.y - a.h / 2 - 26 };
@@ -91,6 +132,7 @@ const SCRIPT = `
         const x1 = pa.x + a.w / 2, x2 = pb.x - b.w / 2, c = (x2 - x1) / 2;
         d = 'M ' + x1 + ' ' + pa.y + ' C ' + (x1 + c) + ' ' + pa.y + ' ' + (x2 - c) + ' ' + pb.y + ' ' + x2 + ' ' + pb.y;
         mid = { x: (x1 + x2) / 2, y: (pa.y + pb.y) / 2 };
+        cx = { x: x1 + 8, y: pa.y };
       } else {
         const s = clip(a, pa, pb), t = clip(b, pb, pa);
         d = 'M ' + s.x + ' ' + s.y + ' L ' + t.x + ' ' + t.y;
@@ -99,10 +141,20 @@ const SCRIPT = `
       el('path', { d, class: 'hit' }, g);
       el('path', { d, 'marker-end': 'url(#arrow)' }, g);
       if (e.calls.length > 1) el('text', { x: mid.x, y: mid.y - 4 }, g).textContent = '\\u00d7' + e.calls.length;
+      // Conditions sit just above the edge where it leaves its caller (edges converge on the callee).
+      const n = e.labelLines.length;
+      e.labelLines.forEach((line, i) => {
+        if (cx) el('text', { class: 'cond start', x: cx.x, y: cx.y - 6 - (n - 1 - i) * 13 }, g).textContent = line;
+        else el('text', { class: 'cond', x: mid.x, y: mid.y + 11 + i * 13 }, g).textContent = line;
+      });
       el('title', {}, g).textContent = tip(e);
-      g.addEventListener('click', () => {
-        const c = e.calls[0];
-        post({ type: 'open', file: e.file, line: c.line, col: c.col, endLine: c.endLine, endCol: c.endCol });
+      if (selected === e) g.classList.add('sel');
+      g.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selected = e;
+        gEdges.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel'));
+        g.classList.add('sel');
+        showDetail(e, a, b);
       });
     });
     data.nodes.forEach((n) => {
@@ -125,6 +177,9 @@ const SCRIPT = `
   const setLayout = (l) => { layout = l; draw(); fit(); post({ type: 'layout', layout: l }); };
   document.getElementById('lp').addEventListener('click', () => setLayout('path'));
   document.getElementById('lc').addEventListener('click', () => setLayout('compact'));
+  const cd = document.getElementById('cd');
+  cd.addEventListener('click', () => { const on = svg.classList.toggle('hideCond'); cd.classList.toggle('on', !on); });
+  svg.addEventListener('click', () => { if (moved) return; selected = null; detail.hidden = true; vp.querySelectorAll('.sel').forEach((x) => x.classList.remove('sel')); });
   document.getElementById('fit').addEventListener('click', () => { touched = false; fit(true); });
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
@@ -135,9 +190,9 @@ const SCRIPT = `
     view.y = my - (my - view.y) * (k / view.k);
     view.k = k; apply();
   }, { passive: false });
-  let drag = null;
-  svg.addEventListener('mousedown', (e) => { touched = true; drag = { x: e.clientX - view.x, y: e.clientY - view.y }; svg.classList.add('drag'); });
-  window.addEventListener('mousemove', (e) => { if (drag) { view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; apply(); } });
+  let drag = null, moved = false;
+  svg.addEventListener('mousedown', (e) => { touched = true; moved = false; drag = { x: e.clientX - view.x, y: e.clientY - view.y }; svg.classList.add('drag'); });
+  window.addEventListener('mousemove', (e) => { if (drag) { moved = true; view.x = e.clientX - drag.x; view.y = e.clientY - drag.y; apply(); } });
   window.addEventListener('mouseup', () => { drag = null; svg.classList.remove('drag'); });
   window.addEventListener('message', (e) => {
     const m = e.data;
@@ -160,6 +215,7 @@ export function renderGraphPage(nonce: string, cspSource: string): string {
 <div class="bar">
   <button id="lp" class="on" title="Columns by number of hops from the traced function">By path</button>
   <button id="lc" title="Spring layout that minimizes the total length of connections">Shortest links</button>
+  <button id="cd" class="on" title="Show the condition needed to reach each call on its edge">Conditions</button>
   <button id="fit">Fit</button>
   <span class="info" id="info">Run “Trace: Show Callers” first.</span>
 </div>
@@ -167,6 +223,7 @@ export function renderGraphPage(nonce: string, cspSource: string): string {
   <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path class="arrow" d="M 0 0 L 10 5 L 0 10 z"/></marker></defs>
   <g id="vp"></g>
 </svg>
+<div class="detail" id="detail" hidden></div>
 <script nonce="${nonce}">${SCRIPT}</script>
 </body></html>`;
 }
