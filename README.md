@@ -1,20 +1,20 @@
 # Trace Callers, see every way your code can reach a function
 
-**Put your cursor in a function and see *all* the call paths that lead to it** — callers, their callers, and so on
+**Put your cursor in a function and see *all* the call paths that lead to it** callers, their callers, and so on
 up to the entry points, with the **exact line of every call** and **every condition that has to be true** to get there. Build ontop of tree-sitter WASM.
+
+![The Trace panel next to the code: every caller of chargeCard, the line of each call and the conditions needed to reach it](docs/images/tree.png)
+
+*Cursor on `chargeCard(...)` in `processOrder`. The panel on the left is the whole answer to “who calls this, and when?”*
 
 ## Supported Languages
 
 | Language | File Extensions | note |
 | --- | --- | --- |
-| Python | ✅ |  |
-| Go | ✅ |  |
+| Python | ✅ | |
+| Go | ✅ | |
 | TypeScript | ✅ | also tsx |
 | JavaScript | ✅ | also jsx |
-
-![The Trace panel next to the code: every caller of chargeCard, the line of each call and the conditions needed to reach it](docs/images/tree.png)
-
-*Cursor on `chargeCard(...)` in `processOrder`. The panel on the left is the whole answer to “who calls this, and when?”*
 
 ## See it
 
@@ -32,12 +32,9 @@ each with the arguments it passes.
 
 **Graph** opens the same trace as a node-link diagram in an editor tab. A function reached by several paths is drawn once.
 
-![The call graph of chargeCard laid out by path, with the condition for each call written on its edge](docs/images/graph.png)
+![The call graph of chargeCard laid out by path: each card lists its calls with the conditions to reach them](docs/images/graph.png)
 
-- **The condition to take each edge is written on it** (`always`, `order.total > 0 ∧ !opts.dryRun`, `case req.event === 'payment.retry'`, `loop for (const job of queue) ∧ …`). The **Conditions** button hides the labels.
-- **Click an edge** to see every call below the graph with its line, arguments and full chain of conditions. Click a row or a condition to jump to the code.
-- Two auto-layouts: **By path** (columns = hops from the target) and **Shortest links** (spring layout that minimizes the total connection length). `×2` marks several calls on one edge, dashed = ambiguous.
-- Click a node to open it, double-click to re-trace from it; scroll to zoom, drag to pan, **Fit** for the overview.
+![The same graph with the code of every function shown, the lines that make the calls highlighted](docs/images/graph-code.png)
 
 ### Match by name (fuzzy mode)
 

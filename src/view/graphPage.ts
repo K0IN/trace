@@ -235,11 +235,12 @@ const SCRIPT = `
     const m = e.data;
     if (m.type === 'graph') {
       // the same trace redrawn (code shown/hidden, edit): keep the user's viewpoint
-      const same = data && data.root === m.data.root;
+      // (the Code button changes every card's size, so that one re-fits)
+      const same = data && data.root === m.data.root && !!data.codeAll === !!m.data.codeAll;
       data = m.data; if (m.layout) layout = m.layout;
       if (!same) touched = false;
       draw();
-      if (!same) fit();
+      if (!same) fit(!!data.codeAll); // all code shown: show the whole drawing
     }
   });
   if (typeof ResizeObserver !== 'undefined') new ResizeObserver(() => { if (!touched) fit(); }).observe(svg);

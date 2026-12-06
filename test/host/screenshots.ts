@@ -67,12 +67,17 @@ export async function run(): Promise<void> {
   await cmd('notifications.clearAll');
   await wait(3000);
   shot('graph');
+  // drop the empty space above and below the cards: toolbar + the band with the nodes
+  const g = join(out, 'graph.png');
+  execFileSync('convert', [g, '(', '-clone', '0', '-crop', '1370x40+55+66', '+repage', ')', '(', '-clone', '0', '-crop', '1370x290+55+335', '+repage', ')', '-delete', '0', '-append', g]);
 
   // every card with its code
   api.send({ type: 'codeAll', on: true });
   await wait(3500);
   await cmd('notifications.clearAll');
   shot('graph-code');
+  const gc = join(out, 'graph-code.png');
+  execFileSync('convert', [gc, '(', '-clone', '0', '-crop', '1370x40+55+66', '+repage', ')', '(', '-clone', '0', '-crop', '1370x390+55+290', '+repage', ')', '-delete', '0', '-append', gc]);
   api.send({ type: 'matchByName', value: false });
   console.log('screenshots saved to', out);
 }
