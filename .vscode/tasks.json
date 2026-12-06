@@ -1,0 +1,21 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build",
+            "type": "shell",
+            "command": "node esbuild.js && node scripts/copy-wasm.mjs",
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": "$esbuild"
+        },
+        {
+            "label": "watch",
+            "type": "npm",
+            "script": "watch",
+            "group": "build",
+            "isBackground": true,
+            "problemMatcher": "$esbuild-watch",
+            "presentation": { "reveal": "never" }
+        }
+    ]
+}

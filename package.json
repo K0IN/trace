@@ -1,0 +1,220 @@
+{
+  "name": "trace",
+  "displayName": "Trace \u2014 call paths",
+  "description": "Show every call path to a function as a lazy tree, with the line of each call and the conditions that must hold. Python, Go, TypeScript, JavaScript. Pure WASM tree-sitter.",
+  "version": "0.1.0",
+  "publisher": "trace",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/trace/trace"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Visualization",
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "commands": [
+      {
+        "command": "trace.traceFunctionAtCursor",
+        "title": "Trace: Show Callers",
+        "icon": {
+          "light": "resources/trace-icon-light.svg",
+          "dark": "resources/trace-icon.svg"
+        }
+      },
+      {
+        "command": "trace.showGraph",
+        "title": "Trace: Show Call Graph",
+        "icon": "$(graph)"
+      },
+      {
+        "command": "trace.clearTrace",
+        "title": "Trace: Clear",
+        "icon": "$(clear-all)"
+      },
+      {
+        "command": "trace.reindexWorkspace",
+        "title": "Trace: Re-index Workspace",
+        "icon": "$(refresh)"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "trace.traceFunctionAtCursor",
+        "key": "ctrl+alt+t",
+        "mac": "cmd+alt+t",
+        "when": "editorTextFocus"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "trace.traceFunctionAtCursor",
+          "when": "editorTextFocus && resourceLangId =~ /^(python|go|typescript|typescriptreact|javascript|javascriptreact)$/",
+          "group": "trace"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "trace.traceFunctionAtCursor",
+          "when": "resourceLangId =~ /^(python|go|typescript|typescriptreact|javascript|javascriptreact)$/",
+          "group": "navigation"
+        }
+      ],
+      "view/title": [
+        {
+          "command": "trace.showGraph",
+          "when": "view == trace.callTree",
+          "group": "navigation@0"
+        },
+        {
+          "command": "trace.reindexWorkspace",
+          "when": "view == trace.callTree",
+          "group": "navigation@2"
+        },
+        {
+          "command": "trace.clearTrace",
+          "when": "view == trace.callTree",
+          "group": "navigation@1"
+        }
+      ]
+    },
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "trace-explorer",
+          "title": "Trace",
+          "icon": "resources/trace-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "trace-explorer": [
+        {
+          "type": "webview",
+          "id": "trace.callTree",
+          "name": "Call Paths",
+          "icon": "resources/trace-icon.svg"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "trace",
+      "properties": {
+        "trace.exclude": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "**/node_modules/**",
+            "**/.git/**",
+            "**/dist/**",
+            "**/out/**",
+            "**/build/**",
+            "**/vendor/**",
+            "**/target/**",
+            "**/__pycache__/**",
+            "**/venv/**",
+            "**/.venv/**",
+            "**/site-packages/**",
+            "**/*.min.js"
+          ],
+          "description": "Globs excluded from indexing."
+        },
+        "trace.maxFiles": {
+          "type": "number",
+          "default": 20000,
+          "description": "Maximum number of files to index."
+        },
+        "trace.maxFileSizeKB": {
+          "type": "number",
+          "default": 1024,
+          "description": "Files larger than this are skipped (generated or bundled code)."
+        },
+        "trace.pageSize": {
+          "type": "number",
+          "default": 200,
+          "description": "Callers shown per node before a \"show all\" row appears."
+        },
+        "trace.hideAmbiguous": {
+          "type": "boolean",
+          "default": false,
+          "description": "Hide callers matched only by name among several same-named functions."
+        },
+        "trace.matchByName": {
+          "type": "boolean",
+          "default": false,
+          "description": "Count a call as a caller of every function with the same name when the receiver's type can't be determined (instead of leaving it unattributed). Matches are shown as ambiguous."
+        },
+        "trace.highlightCallsites": {
+          "type": "boolean",
+          "default": true,
+          "description": "Highlight call sites of the traced function in open editors."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run vscode:package",
+    "vscode:package": "npm run check-types && npm run lint && node esbuild.js --production && node scripts/copy-wasm.mjs",
+    "vscode:bundle": "npm run vscode:package && npx @vscode/vsce package --no-dependencies --allow-missing-repository",
+    "vscode:install": "npm run vscode:bundle && code --install-extension trace-*.vsix",
+    "vscode:uninstall": "code --uninstall trace.trace",
+    "vscode:publish": "npm run vscode:bundle && npx @vscode/vsce publish --no-dependencies --allow-missing-repository",
+    "compile": "npm run check-types && npm run lint && node esbuild.js && node scripts/copy-wasm.mjs",
+    "watch": "node esbuild.js --watch",
+    "check-types": "tsc --noEmit",
+    "lint": "eslint src test",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\"",
+    "test": "node scripts/run-tests.mjs",
+    "test:vscode": "node scripts/run-vscode-tests.mjs",
+    "bench": "node scripts/bench.mjs",
+    "vendor:wasm": "node scripts/vendor-wasm.mjs",
+    "build": "npm run compile"
+  },
+  "devDependencies": {
+    "@types/jsdom": "^30.0.0",
+    "@types/node": "24.x",
+    "@types/vscode": "^1.90.0",
+    "@vscode/test-electron": "^3.0.0",
+    "esbuild": "^0.28.1",
+    "eslint": "^10.5.0",
+    "jsdom": "^31.0.1",
+    "prettier": "^3.10.2",
+    "typescript": "^5.9.0",
+    "typescript-eslint": "^8.61.1"
+  },
+  "dependencies": {
+    "tree-sitter-go": "0.25.0",
+    "tree-sitter-javascript": "0.25.0",
+    "tree-sitter-python": "0.25.0",
+    "tree-sitter-typescript": "0.23.2",
+    "web-tree-sitter": "0.27.2"
+  },
+  "overrides": {
+    "diff": "^8.0.4",
+    "serialize-javascript": "^7.0.6"
+  },
+  "type": "commonjs",
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "icon": "resources/marketplace-icon.png",
+  "galleryBanner": {
+    "color": "#171717",
+    "theme": "dark"
+  }
+}
