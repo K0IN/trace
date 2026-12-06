@@ -1,4 +1,4 @@
-# Trace Callers — see every way your code can reach a function
+# Trace Callers, see every way your code can reach a function
 
 **Put your cursor in a function and see *all* the call paths that lead to it** — callers, their callers, and so on
 up to the entry points, with the **exact line of every call** and **every condition that has to be true** to get there.
@@ -70,49 +70,6 @@ In the **Trace** panel:
 - **hide ambiguous** removes name-only matches among several candidates; **match by name** is described above.
 - Languages: **Python, Go, TypeScript/TSX, JavaScript/JSX**, across files and packages (imports, re-exports, Go package
   directories, `__init__.py`, barrel files).
-
-## How calls are resolved (and where it can be wrong)
-
-There is no type checker, so resolution is by name plus scope rules. Each caller carries a confidence:
-
-| Badge | Meaning |
-| --- | --- |
-| *(none)* | Strict match: same-file / same-package bare call, `self.`/`this.` call within the same class, or `module.func()` / `Class.method()` naming the target. |
-| `~ inferred` | Exactly one function in the workspace has that name, but it was not provable from scope (e.g. `obj.run()`). |
-| `? ambiguous` | 2–10 candidates share the name and the call cannot be narrowed. Shown dimmed; the **hide ambiguous** toggle removes them. |
-
-Rules, in order:
-
-1. **Imports win.** Each file's imports are followed to the files they name: aliases (`import { a as b }`,
-   `from .x import y as z`, `import u "…/util"`), namespaces (`import * as F`, `import pkg.mod as m`), default imports,
-   `require`, relative and package-path imports, and re-exports (`export * from`, `__init__.py`, barrel files).
-   A call through an import is exact. A call into something imported from a **library** (`axios.get()`,
-   `fmt.Println()`, `os.path.join()`) is never mistaken for a same-named local function.
-2. **Receiver types (Go).** When the receiver's declared type is visible, the call goes to that type's method:
-   parameters and receivers (`c *ca.CaService`), `var c T`, `c := &T{}` / `new(T)` / `NewT()` (via `NewT`'s result
-   type), struct fields (`h.svc.Issue()`), embedded structs (promoted methods) and interfaces (to the types that
-   implement them). Mocks, fakes, generated code and tests are demoted when a real implementation exists. A type that
-   is not declared in the workspace (`context.Context`) is a library type, so its methods are not attributed to
-   same-named local ones. This is what makes a method name shared by dozens of types traceable.
-3. Otherwise: bare calls resolve to functions only (never methods), preferring the same file, and for Go the same
-   package directory. Member calls resolve to methods; `self.`/`this.` calls stay inside their class;
-   `Class.method()` and `module.func()` name their target. Nested functions are only visible inside their parent.
-4. **Classes and structs are traceable:** `new Foo()`, `Foo()` (Python), `Foo{}`, `&Foo{}`, `new(Foo)` and
-   `var x Foo` (Go) count as calls to `Foo`, with or without an explicit constructor; put the cursor in the class
-   body to trace its instantiations.
-5. A call whose name matches **more than 10** methods (`x.Close()`) is left unresolved instead of guessed, and the
-   panel says how many such calls were not attributed. Tick **match by name** (or set `trace.matchByName`) to count them for every same-named function anyway.
-
-Known limits: types are inferred only from local declarations and are implemented for Go; in TypeScript and Python
-`user.save()` on an instance is matched by method name only (badged *inferred* / *ambiguous*), as is any Go receiver
-whose type is not declared nearby (e.g. the result of another call); functions passed as values (`router.post(path, handler)`, `.then(handler)`,
-`Thread(target=f)`) only count as calls in **match by name** mode, and dynamic dispatch is never a call site; decorators and JSX components are not treated as calls;
-tsconfig `paths` aliases are matched by path suffix. Anonymous callbacks (`xs.map(x => f(x))`) are attributed to the
-enclosing function.
-
-Measured against ground truth on real code: all 419 package-qualified `strings.TrimSpace(` call sites in the Go
-standard library were found (the one grep "miss" is a commented-out line); every `textwrap.dedent` caller in the
-Python stdlib and both `getWorkspaces` callers in npm's JS source were found, with the guards matching the source.
 
 ## Performance
 
