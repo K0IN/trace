@@ -26,6 +26,27 @@ const GRAMMARS = {
     'tree-sitter-typescript': ['v0.23.2', ['tree-sitter-typescript.wasm', 'tree-sitter-tsx.wasm']],
 };
 
+/**
+ * True when the submodule's HEAD is the commit `tag` points at. CI checks
+ * submodules out shallow and without tags (so `git describe` cannot work);
+ * fetch just that tag when it is not already there.
+ */
+function atTag(dir, tag) {
+    const git = (...args) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const tagCommit = () => git('rev-parse', `refs/tags/${tag}^{commit}`);
+    try {
+        const head = git('rev-parse', 'HEAD');
+        try {
+            return tagCommit() === head;
+        } catch {
+            git('fetch', '--depth=1', '--no-tags', 'origin', `refs/tags/${tag}:refs/tags/${tag}`);
+            return tagCommit() === head;
+        }
+    } catch {
+        return false;
+    }
+}
+
 function fetchAsset(repo, tag, asset, dest) {
     const url = `https://github.com/tree-sitter/${repo}/releases/download/${tag}/${asset}`;
     const tmp = dest + '.tmp';
@@ -41,9 +62,8 @@ for (const [pkg, [tag, assets]] of Object.entries(GRAMMARS)) {
         process.exit(1);
     }
     // verify the submodule is at the expected tag
-    const head = execFileSync('git', ['-C', dir, 'describe', '--tags'], { encoding: 'utf8' }).trim();
-    if (head !== tag) {
-        console.error(`${pkg}: submodule at ${head}, expected ${tag}`);
+    if (!atTag(dir, tag)) {
+        console.error(`${pkg}: submodule is not at the expected tag ${tag}`);
         process.exit(1);
     }
     mkdirSync(dir, { recursive: true });
